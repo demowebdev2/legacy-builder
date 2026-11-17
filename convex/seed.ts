@@ -361,8 +361,8 @@ const FAQS = [
 ] as const;
 
 export const seedReference = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { placeholders: v.optional(v.boolean()) },
+  handler: async (ctx, { placeholders }) => {
     if (await ctx.db.query("referenceStates").first()) return { skipped: true };
     const now = Date.now();
     for (const [i, s] of DEFAULT_STATES.entries()) await ctx.db.insert("referenceStates", { code: s.code, name: s.name, serviced: true, sortOrder: i });
@@ -374,7 +374,7 @@ export const seedReference = internalMutation({
         cardDescription: c.cardDescription,
         wizardDescription: c.wizardDescription,
         requiresTpmo: c.requiresTpmo,
-        imageUrl: `https://picsum.photos/seed/lb-${c.key}/420/260`,
+        imageUrl: placeholders ? `https://picsum.photos/seed/lb-${c.key}/420/260` : undefined,
         active: true,
         sortOrder: i,
       });
@@ -402,7 +402,7 @@ export const seedReference = internalMutation({
       await ctx.db.insert("cmsPages", { ...page, status: "published", version: 1, publishedAt: now - 4 * DAY, updatedAt: now - 4 * DAY, updatedByName: "Seed" });
     }
     for (const [i, f] of FAQS.entries()) await ctx.db.insert("faqs", { ...f, published: true, sortOrder: i, updatedAt: now });
-    for (const name of ["hero-family", "agent-meeting", "team-office", "coastal-home", "consult-desk", "handshake", "paperwork", "office-window"]) {
+    for (const name of placeholders ? ["hero-family", "agent-meeting", "team-office", "coastal-home", "consult-desk", "handshake", "paperwork", "office-window"] : []) {
       await ctx.db.insert("media", {
         externalUrl: `https://picsum.photos/seed/${name}/400/300`,
         filename: `${name}.jpg`,
@@ -410,7 +410,7 @@ export const seedReference = internalMutation({
         uploadedAt: now - 10 * DAY,
       });
     }
-    await ctx.db.insert("pricingVersions", { ...DEFAULT_PRICING, createdAt: now - 60 * DAY, createdByName: "Seed", note: "Prototype placeholder rates" });
+    await ctx.db.insert("pricingVersions", { ...DEFAULT_PRICING, createdAt: now - 60 * DAY, createdByName: "Seed", note: placeholders ? "Prototype placeholder rates" : "Initial rates — review in Admin → Pricing" });
     for (const [i, b] of [
       { name: "Top-up 10", quantity: 10, discountPercent: 0, blurb: "Cover a busy week", featured: false },
       { name: "Bundle 30", quantity: 30, discountPercent: 10, blurb: "A month of extra volume", featured: true },
@@ -929,7 +929,7 @@ export const run = internalAction({
   handler: async (ctx, { password }): Promise<{ ok: boolean; message: string }> => {
     if (isProductionDeployment()) throw new Error("Refusing to seed a production deployment.");
     const secret = password ?? readEnv("SEED_PASSWORD") ?? DEFAULT_SEED_PASSWORD;
-    const reference = await ctx.runMutation(internal.seed.seedReference, {});
+    const reference = await ctx.runMutation(internal.seed.seedReference, { placeholders: true });
     const emails = [
       ...STAFF.map((s) => s.email),
       ...ACCOUNTS.map((a) => a.email),
