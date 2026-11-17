@@ -375,7 +375,7 @@ export function SettingsIntegrations({ canManage }: { canManage: boolean }) {
   const convexSite = (process.env.NEXT_PUBLIC_CONVEX_URL ?? "").replace(".convex.cloud", ".convex.site");
   const webhookUrl = `${convexSite || "https://<your-deployment>.convex.site"}/stripe/webhook`;
   const payments: Tone = status.payments.mode === "stripe" ? "connected" : "bypass";
-  const email: Tone = status.email.mode === "resend" ? "connected" : "bypass";
+  const email: Tone = status.email.mode === "smtp" ? "connected" : "bypass";
   const sms: Tone = status.sms.mode === "twilio" ? "connected" : "bypass";
 
   return (
@@ -399,11 +399,11 @@ export function SettingsIntegrations({ canManage }: { canManage: boolean }) {
       <StripeKeysCard canManage={canManage} webhookUrl={webhookUrl} />
       <IntegrationCard
         title="Transactional email"
-        provider="Resend"
+        provider="cPanel SMTP"
         icon="mail"
         state={email}
         detail={email === "connected" ? `Sending as ${status.email.fromAddress ?? "the default sender"}` : "Console bypass — emails are logged, not delivered. See the Messages tab."}
-        envs={email === "connected" ? [] : ["EMAIL_PROVIDER=resend", "RESEND_API_KEY", "EMAIL_FROM"]}
+        envs={email === "connected" ? [] : ["EMAIL_PROVIDER=smtp", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "EMAIL_FROM"]}
       />
       <IntegrationCard
         title="SMS"

@@ -46,6 +46,7 @@ import type * as intake from "../intake.js";
 import type * as integrations_messaging from "../integrations/messaging.js";
 import type * as integrations_meta from "../integrations/meta.js";
 import type * as integrations_providers from "../integrations/providers.js";
+import type * as integrations_smtp from "../integrations/smtp.js";
 import type * as integrations_templates from "../integrations/templates.js";
 import type * as leads from "../leads.js";
 import type * as ledger from "../ledger.js";
@@ -128,6 +129,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/messaging": typeof integrations_messaging;
   "integrations/meta": typeof integrations_meta;
   "integrations/providers": typeof integrations_providers;
+  "integrations/smtp": typeof integrations_smtp;
   "integrations/templates": typeof integrations_templates;
   leads: typeof leads;
   ledger: typeof ledger;

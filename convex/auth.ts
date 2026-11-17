@@ -20,7 +20,7 @@ type SendVerificationRequest = Parameters<typeof Email>[0]["sendVerificationRequ
 async function sendResetCode({ identifier, token }: { identifier: string; token: string }, ctx: GenericActionCtx<GenericDataModel>) {
   {
     const rendered = templates.passwordReset(token);
-    const result = await sendEmail({ to: identifier, ...rendered, tag: "password-reset" });
+    const result = await sendEmail(ctx, { to: identifier, ...rendered, tag: "password-reset" });
     await ctx.runMutation(logOutbound, {
       channel: "email",
       template: "password_reset",

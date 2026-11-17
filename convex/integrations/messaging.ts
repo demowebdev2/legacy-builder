@@ -54,7 +54,7 @@ export const deliverNotification = internalAction({
     const { notification } = target;
     if (notification.channels.includes("email")) {
       const rendered = templates.notification(notification.title, notification.body, notification.link);
-      const result = await sendEmail({ to: target.email, ...rendered, tag: notification.type });
+      const result = await sendEmail(ctx, { to: target.email, ...rendered, tag: notification.type });
       await ctx.runMutation(internal.integrations.messaging.logOutbound, {
         channel: "email",
         template: `notification:${notification.type}`,
@@ -100,7 +100,7 @@ export const sendTransactionalEmail = internalAction({
     leadId: v.optional(v.id("leads")),
   },
   handler: async (ctx, args) => {
-    const result = await sendEmail({ to: args.to, subject: args.subject, text: args.text, html: args.html, tag: args.template });
+    const result = await sendEmail(ctx, { to: args.to, subject: args.subject, text: args.text, html: args.html, tag: args.template });
     await ctx.runMutation(internal.integrations.messaging.logOutbound, {
       channel: "email",
       template: args.template,

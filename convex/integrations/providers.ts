@@ -1,8 +1,10 @@
 import { maskEmail, maskPhone } from "../../src/domain/normalize";
+import { internal } from "../_generated/api";
+import type { ActionCtx } from "../_generated/server";
 import { emailMode, isProductionDeployment, readEnv, smsMode } from "../lib/env";
 
 /**
- * Provider adapters. The rest of the codebase never calls Resend or Twilio directly — it calls
+ * Provider adapters. The rest of the codebase never calls SMTP or Twilio directly — it calls
  * these functions, which fall back to a console "bypass" when credentials are not configured.
  */
 
@@ -21,37 +23,30 @@ export interface EmailMessage {
   tag?: string;
 }
 
-export async function sendEmail(message: EmailMessage): Promise<DeliveryResult> {
+/**
+ * Only `runAction` is needed, and asking for just that lets both the generated ActionCtx and the
+ * loosely-typed ctx Convex Auth hands its callbacks satisfy it.
+ */
+type Runner = Pick<ActionCtx, "runAction">;
+
+export async function sendEmail(ctx: Runner, message: EmailMessage): Promise<DeliveryResult> {
   if (emailMode() === "console") {
     // Full body only outside production so password-reset codes are usable in development.
     const body = isProductionDeployment() ? "[body hidden]" : message.text;
-    console.log(`[email:bypass] to=${maskEmail(message.to)} subject="${message.subject}"\n${body}`);
+    console.log(`[email:bypass] to=${maskEmail(message.to)} subject="${message.subject}"
+${body}`);
     return { status: "bypassed", provider: "console" };
   }
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${readEnv("RESEND_API_KEY") ?? ""}`,
-      },
-      body: JSON.stringify({
-        from: readEnv("EMAIL_FROM") ?? "Legacy Builders <no-reply@legacybuilders.com>",
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-        html: message.html,
-        // Resend only accepts letters, digits, underscores and dashes in a tag value.
-        ...(message.tag ? { tags: [{ name: "category", value: message.tag.replace(/[^A-Za-z0-9_-]/g, "_") }] } : {}),
-      }),
-    });
-    const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
-    if (!response.ok) return { status: "failed", provider: "resend", error: data.message ?? `HTTP ${response.status}` };
-    return { status: "sent", provider: "resend", providerMessageId: data.id };
-  } catch (error) {
-    return { status: "failed", provider: "resend", error: error instanceof Error ? error.message : String(error) };
-  }
+  // nodemailer needs the Node runtime, so the actual send lives in its own "use node" action.
+  const result = await ctx.runAction(internal.integrations.smtp.send, {
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+  return result.ok
+    ? { status: "sent", provider: "smtp", providerMessageId: result.messageId }
+    : { status: "failed", provider: "smtp", error: result.error };
 }
 
 export interface SmsMessage {
