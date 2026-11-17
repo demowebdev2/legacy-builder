@@ -217,7 +217,7 @@ export function SettingsIntegrations() {
   if (status === undefined) return <LoadingBlock rows={6} label="Loading integration status" />;
 
   const payments: Tone = status.payments.mode === "stripe" ? "connected" : "bypass";
-  const email: Tone = status.email.mode === "postmark" ? "connected" : "bypass";
+  const email: Tone = status.email.mode === "resend" ? "connected" : "bypass";
   const sms: Tone = status.sms.mode === "twilio" ? "connected" : "bypass";
 
   return (
@@ -240,11 +240,11 @@ export function SettingsIntegrations() {
       />
       <IntegrationCard
         title="Transactional email"
-        provider="Postmark"
+        provider="Resend"
         icon="mail"
         state={email}
         detail={email === "connected" ? `Sending as ${status.email.fromAddress ?? "the default sender"}` : "Console bypass — emails are logged, not delivered. See the Messages tab."}
-        envs={email === "connected" ? [] : ["EMAIL_PROVIDER=postmark", "POSTMARK_SERVER_TOKEN", "EMAIL_FROM"]}
+        envs={email === "connected" ? [] : ["EMAIL_PROVIDER=resend", "RESEND_API_KEY", "EMAIL_FROM"]}
       />
       <IntegrationCard
         title="SMS"

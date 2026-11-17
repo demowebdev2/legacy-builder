@@ -3,7 +3,7 @@
  * end-to-end before credentials exist. Bypass is visible in Admin → Settings → Integrations.
  */
 
-export type EmailMode = "postmark" | "console";
+export type EmailMode = "resend" | "console";
 export type SmsMode = "twilio" | "console";
 export type PaymentsMode = "stripe" | "mock";
 
@@ -21,7 +21,7 @@ export function siteUrl(): string {
 }
 
 export function emailMode(): EmailMode {
-  return env("EMAIL_PROVIDER") === "postmark" && env("POSTMARK_SERVER_TOKEN") ? "postmark" : "console";
+  return env("EMAIL_PROVIDER") === "resend" && env("RESEND_API_KEY") ? "resend" : "console";
 }
 
 export function smsMode(): SmsMode {

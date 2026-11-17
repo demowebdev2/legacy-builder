@@ -2,7 +2,7 @@ import { maskEmail, maskPhone } from "../../src/domain/normalize";
 import { emailMode, isProductionDeployment, readEnv, smsMode } from "../lib/env";
 
 /**
- * Provider adapters. The rest of the codebase never calls Postmark or Twilio directly — it calls
+ * Provider adapters. The rest of the codebase never calls Resend or Twilio directly — it calls
  * these functions, which fall back to a console "bypass" when credentials are not configured.
  */
 
@@ -29,30 +29,28 @@ export async function sendEmail(message: EmailMessage): Promise<DeliveryResult> 
     return { status: "bypassed", provider: "console" };
   }
   try {
-    const response = await fetch("https://api.postmarkapp.com/email", {
+    const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        "X-Postmark-Server-Token": readEnv("POSTMARK_SERVER_TOKEN") ?? "",
+        Authorization: `Bearer ${readEnv("RESEND_API_KEY") ?? ""}`,
       },
       body: JSON.stringify({
-        From: readEnv("EMAIL_FROM") ?? "Legacy Builders <no-reply@legacybuilders.com>",
-        To: message.to,
-        Subject: message.subject,
-        TextBody: message.text,
-        HtmlBody: message.html,
-        Tag: message.tag,
-        MessageStream: readEnv("POSTMARK_MESSAGE_STREAM") ?? "outbound",
+        from: readEnv("EMAIL_FROM") ?? "Legacy Builders <no-reply@legacybuilders.com>",
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+        // Resend only accepts letters, digits, underscores and dashes in a tag value.
+        ...(message.tag ? { tags: [{ name: "category", value: message.tag.replace(/[^A-Za-z0-9_-]/g, "_") }] } : {}),
       }),
     });
-    const data = (await response.json().catch(() => ({}))) as { MessageID?: string; Message?: string; ErrorCode?: number };
-    if (!response.ok || (data.ErrorCode && data.ErrorCode !== 0)) {
-      return { status: "failed", provider: "postmark", error: data.Message ?? `HTTP ${response.status}` };
-    }
-    return { status: "sent", provider: "postmark", providerMessageId: data.MessageID };
+    const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
+    if (!response.ok) return { status: "failed", provider: "resend", error: data.message ?? `HTTP ${response.status}` };
+    return { status: "sent", provider: "resend", providerMessageId: data.id };
   } catch (error) {
-    return { status: "failed", provider: "postmark", error: error instanceof Error ? error.message : String(error) };
+    return { status: "failed", provider: "resend", error: error instanceof Error ? error.message : String(error) };
   }
 }
 
