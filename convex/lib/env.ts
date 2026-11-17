@@ -61,6 +61,7 @@ export function integrationStatus() {
       mode: paymentsMode(),
       webhookConfigured: !!env("STRIPE_WEBHOOK_SECRET"),
       bypassAllowed: mockPaymentsAllowed(),
+      source: "env" as "env" | "admin",
     },
     meta: { configured: !!env("META_APP_SECRET") && !!env("META_VERIFY_TOKEN"), graphToken: !!env("META_PAGE_ACCESS_TOKEN") },
     partnerApi: { configured: !!env("PARTNER_API_SIGNING_SECRET") },

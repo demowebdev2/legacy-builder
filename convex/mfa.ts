@@ -7,8 +7,9 @@ import type { Doc } from "./_generated/dataModel";
 import { action, type ActionCtx, internalMutation, mutation, type MutationCtx, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { actorFromViewer, displayName, isStaffRole, requireViewer, type Viewer } from "./lib/auth";
-import { isProductionDeployment, readEnv, staffMfaRequired } from "./lib/env";
+import { staffMfaRequired } from "./lib/env";
 import { appError, invalid, unauthenticated } from "./lib/errors";
+import { seal, unseal } from "./lib/secretBox";
 import { consumeRateLimit } from "./lib/rateLimit";
 
 /**
@@ -17,35 +18,13 @@ import { consumeRateLimit } from "./lib/rateLimit";
  * requires a fresh code.
  */
 
-async function encryptionKey(): Promise<CryptoKey> {
-  const raw = readEnv("MFA_ENCRYPTION_KEY");
-  let bytes: Uint8Array;
-  if (raw) {
-    bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-    if (bytes.length !== 32) throw appError("CONFIGURATION", "MFA_ENCRYPTION_KEY must be 32 bytes, base64 encoded.");
-  } else {
-    if (isProductionDeployment()) throw appError("CONFIGURATION", "MFA_ENCRYPTION_KEY is not configured.");
-    bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("legacy-builders-dev-only-mfa-key")));
-  }
-  return await crypto.subtle.importKey("raw", bytes as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
-}
-
-const toB64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const fromB64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-
 async function encryptSecret(secret: string) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await encryptionKey(), new TextEncoder().encode(secret));
-  return { secretCiphertext: toB64(new Uint8Array(cipher)), secretIv: toB64(iv) };
+  const { ciphertext, iv } = await seal(secret);
+  return { secretCiphertext: ciphertext, secretIv: iv };
 }
 
 async function decryptSecret(factor: Doc<"mfaFactors">): Promise<string> {
-  const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: fromB64(factor.secretIv) as BufferSource },
-    await encryptionKey(),
-    fromB64(factor.secretCiphertext) as BufferSource,
-  );
-  return new TextDecoder().decode(plain);
+  return await unseal({ ciphertext: factor.secretCiphertext, iv: factor.secretIv });
 }
 
 async function factorFor(ctx: MutationCtx, viewer: Viewer) {

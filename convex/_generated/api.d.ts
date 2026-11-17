@@ -58,6 +58,7 @@ import type * as lib_env from "../lib/env.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_notify from "../lib/notify.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
+import type * as lib_secretBox from "../lib/secretBox.js";
 import type * as lib_settings from "../lib/settings.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as licenses from "../licenses.js";
@@ -139,6 +140,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/notify": typeof lib_notify;
   "lib/rateLimit": typeof lib_rateLimit;
+  "lib/secretBox": typeof lib_secretBox;
   "lib/settings": typeof lib_settings;
   "lib/validators": typeof lib_validators;
   licenses: typeof licenses;

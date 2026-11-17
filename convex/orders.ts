@@ -8,9 +8,8 @@ import { writeAudit } from "./lib/audit";
 import { type Actor, actorFromViewer, assertAccountWritable, requireAccountViewer, requireStaff } from "./lib/auth";
 import { counters } from "./lib/counterNames";
 import { nextCounter } from "./lib/counters";
-import { paymentsMode } from "./lib/env";
 import { appError, invalid, notFound } from "./lib/errors";
-import { ensurePricingVersion } from "./lib/settings";
+import { ensurePricingVersion, loadPaymentsMode } from "./lib/settings";
 
 /**
  * Orders are priced ONLY on the server from the current pricing version. The client sends a quantity
@@ -54,7 +53,7 @@ export async function createOrderRecord(
     totalCents: quote.totalCents,
     pricingVersionId: pricing._id,
     status: "requires_payment",
-    provider: paymentsMode() === "stripe" ? "stripe" : "mock",
+    provider: await loadPaymentsMode(ctx),
     createdAt: now,
     createdBy: input.actor.kind === "user" ? input.actor.userId : undefined,
     refundedCents: 0,

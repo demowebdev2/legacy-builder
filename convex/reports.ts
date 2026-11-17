@@ -5,7 +5,7 @@ import type { Doc } from "./_generated/dataModel";
 import { query, type QueryCtx } from "./_generated/server";
 import { requireStaff } from "./lib/auth";
 import { integrationStatus } from "./lib/env";
-import { loadCoverageTypes, loadDistributionSettings, loadPricing } from "./lib/settings";
+import { loadCoverageTypes, loadDistributionSettings, loadPricing, loadStripeCredentials } from "./lib/settings";
 
 const SCAN = 5000;
 
@@ -281,6 +281,13 @@ export const integrations = query({
   args: {},
   handler: async (ctx) => {
     await requireStaff(ctx, "settings.read");
-    return integrationStatus();
+    const status = integrationStatus();
+    // Admin-saved Stripe keys override the deployment environment, so report the effective state.
+    const saved = await loadStripeCredentials(ctx);
+    if (!saved) return status;
+    return {
+      ...status,
+      payments: { ...status.payments, mode: "stripe" as const, webhookConfigured: !!saved.webhookCiphertext, source: "admin" as const },
+    };
   },
 });

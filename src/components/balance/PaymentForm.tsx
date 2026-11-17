@@ -11,12 +11,20 @@ import { Alert, Skeleton } from "@/components/ui/Feedback";
 import { formatMoney } from "@/domain/money";
 import { errorMessage } from "@/lib/errors";
 
-let stripePromise: Promise<Stripe | null> | null = null;
-function getStripe() {
-  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-  if (!key) return null;
-  stripePromise ??= loadStripe(key);
-  return stripePromise;
+/**
+ * The publishable key comes from the server (admin-saved keys first, then the deployment
+ * environment), so switching Stripe on in Admin does not need a rebuild. Cached per key.
+ */
+const stripePromises = new Map<string, Promise<Stripe | null>>();
+function getStripe(key: string | null | undefined) {
+  const resolved = key ?? process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  if (!resolved) return null;
+  let promise = stripePromises.get(resolved);
+  if (!promise) {
+    promise = loadStripe(resolved);
+    stripePromises.set(resolved, promise);
+  }
+  return promise;
 }
 
 const APPEARANCE = {
@@ -61,7 +69,7 @@ export function PaymentForm({
       <Alert kind="e">Payments are not configured on this deployment yet. Please contact Legacy Builders.</Alert>
     );
   }
-  return <StripePayment orderId={orderId} label={label} authorizeOnly={authorizeOnly} onComplete={onComplete} />;
+  return <StripePayment orderId={orderId} label={label} authorizeOnly={authorizeOnly} onComplete={onComplete} publishableKey={config.publishableKey} />;
 }
 
 function MockPayment({ orderId, label, authorizeOnly, onComplete }: { orderId: Id<"orders">; label: string; authorizeOnly?: boolean; onComplete: (o: PaymentOutcome) => void }) {
@@ -99,11 +107,23 @@ function MockPayment({ orderId, label, authorizeOnly, onComplete }: { orderId: I
   );
 }
 
-function StripePayment({ orderId, label, authorizeOnly, onComplete }: { orderId: Id<"orders">; label: string; authorizeOnly?: boolean; onComplete: (o: PaymentOutcome) => void }) {
+function StripePayment({
+  orderId,
+  label,
+  authorizeOnly,
+  onComplete,
+  publishableKey,
+}: {
+  orderId: Id<"orders">;
+  label: string;
+  authorizeOnly?: boolean;
+  onComplete: (o: PaymentOutcome) => void;
+  publishableKey: string | null;
+}) {
   const createIntent = useConvexAction(api.stripeActions.createPaymentIntent);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const stripe = getStripe();
+  const stripe = getStripe(publishableKey);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,7 +135,7 @@ function StripePayment({ orderId, label, authorizeOnly, onComplete }: { orderId:
     };
   }, [createIntent, orderId]);
 
-  if (!stripe) return <Alert kind="e">Stripe publishable key is missing (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY).</Alert>;
+  if (!stripe) return <Alert kind="e">Stripe is missing its publishable key. Add it in Admin → Settings → Integrations.</Alert>;
   if (error) return <Alert kind="e">{error}</Alert>;
   if (!clientSecret) return <Skeleton height={160} />;
   return (
@@ -174,7 +194,7 @@ export function CardSetupForm({ onDone }: { onDone: () => void }) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const stripe = getStripe();
+  const stripe = getStripe(config?.publishableKey);
 
   useEffect(() => {
     if (config?.mode !== "stripe") return;

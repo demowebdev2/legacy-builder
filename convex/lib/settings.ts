@@ -1,6 +1,7 @@
 import { type DistributionSettings, mergeDistributionSettings } from "../../src/domain/distribution";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { mockPaymentsAllowed, paymentsMode } from "./env";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -85,4 +86,26 @@ export async function getPublishedLegalDocument(ctx: Ctx, docType: Doc<"legalDoc
     .query("legalDocuments")
     .withIndex("by_type_status", (q) => q.eq("docType", docType).eq("status", "published"))
     .first();
+}
+
+// ─────────────────────────── payment credentials ───────────────────────────
+
+/**
+ * Stripe keys saved in Admin → Settings → Integrations take precedence over the deployment
+ * environment, so the platform can be switched to live payments without a redeploy. The row is
+ * ignored while `enabled` is false, which is how an admin reverts to bypass mode.
+ */
+export async function loadStripeCredentials(ctx: Ctx): Promise<Doc<"stripeCredentials"> | null> {
+  const row = await ctx.db.query("stripeCredentials").first();
+  return row?.enabled ? row : null;
+}
+
+/** "stripe" when admin-saved keys are active, otherwise whatever the deployment environment says. */
+export async function loadPaymentsMode(ctx: Ctx): Promise<"stripe" | "mock"> {
+  return (await loadStripeCredentials(ctx)) ? "stripe" : paymentsMode();
+}
+
+/** Mock payments are refused in production unless explicitly allowed, and always once Stripe is live. */
+export async function mockPaymentsUsable(ctx: Ctx): Promise<boolean> {
+  return (await loadPaymentsMode(ctx)) === "mock" && mockPaymentsAllowed();
 }

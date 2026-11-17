@@ -705,6 +705,25 @@ export default defineSchema({
     note: v.optional(v.string()),
   }).index("by_createdAt", ["createdAt"]),
 
+  /**
+   * Stripe credentials entered in Admin → Settings → Integrations, so keys can be added without a
+   * redeploy. One row. The secret and webhook keys are encrypted at rest and never leave the server;
+   * only the publishable key is returned to a client.
+   */
+  stripeCredentials: defineTable({
+    enabled: v.boolean(),
+    livemode: v.boolean(),
+    publishableKey: v.string(),
+    secretCiphertext: v.string(),
+    secretIv: v.string(),
+    secretHint: v.string(),
+    webhookCiphertext: v.optional(v.string()),
+    webhookIv: v.optional(v.string()),
+    updatedAt: v.number(),
+    updatedBy: v.optional(v.id("users")),
+    updatedByName: v.string(),
+  }),
+
   retentionSettings: defineTable({
     consentArtifactYears: v.number(),
     leadPiiMonthsAfterClosure: v.number(),

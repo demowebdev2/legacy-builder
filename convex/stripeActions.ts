@@ -9,14 +9,15 @@ import { action, type ActionCtx, internalAction } from "./_generated/server";
 import { appError, forbidden, invalid, notFound, unauthenticated } from "./lib/errors";
 
 /**
- * Stripe integration (Node runtime). Secret keys only ever exist here, in Convex environment variables.
+ * Stripe integration (Node runtime). Secret keys come from the admin-saved credentials (encrypted in
+ * the database) or, failing that, the deployment environment — they are read here and nowhere else.
  * State changes are applied through idempotent internal mutations in `payments.ts`.
  */
 
-function stripeClient(): Stripe {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) throw appError("CONFIGURATION", "Stripe is not configured on this deployment.");
-  return new Stripe(key, { maxNetworkRetries: 2, appInfo: { name: "Legacy Builders Platform" } });
+async function stripeClient(ctx: ActionCtx): Promise<Stripe> {
+  const { secretKey } = await ctx.runQuery(internal.payments.stripeSecrets, {});
+  if (!secretKey) throw appError("CONFIGURATION", "Stripe is not configured. Add the keys in Admin → Settings → Integrations.");
+  return new Stripe(secretKey, { maxNetworkRetries: 2, appInfo: { name: "Legacy Builders Platform" } });
 }
 
 interface StripeLikeError {
@@ -127,7 +128,7 @@ export const createPaymentIntent = action({
     const { order, account } = await loadOrderForUser(ctx, orderId);
     if (order.provider !== "stripe") throw invalid("This order uses bypass payments.");
     if (order.status !== "requires_payment" && order.status !== "failed") throw invalid("This order is not awaiting payment.");
-    const stripe = stripeClient();
+    const stripe = await stripeClient(ctx);
     if (order.stripePaymentIntentId) {
       const existing = await stripe.paymentIntents.retrieve(order.stripePaymentIntentId);
       if (existing.status === "requires_payment_method" || existing.status === "requires_confirmation" || existing.status === "requires_action") {
@@ -159,14 +160,14 @@ export const syncPaymentIntent = action({
   handler: async (ctx, { orderId }): Promise<{ status: string }> => {
     const { order } = await loadOrderForUser(ctx, orderId);
     if (order.provider !== "stripe" || !order.stripePaymentIntentId) return { status: order.status };
-    const stripe = stripeClient();
+    const stripe = await stripeClient(ctx);
     const intent = await stripe.paymentIntents.retrieve(order.stripePaymentIntentId);
     return { status: await applyIntent(ctx, stripe, order, intent) };
   },
 });
 
 async function chargeOffSession(ctx: ActionCtx, order: Doc<"orders">, account: Doc<"accounts">): Promise<string> {
-  const stripe = stripeClient();
+  const stripe = await stripeClient(ctx);
   if (!account.stripeCustomerId || !account.defaultPaymentMethodId) {
     await ctx.runMutation(internal.payments.applyPaymentResult, {
       orderId: order._id,
@@ -232,7 +233,7 @@ export const captureOpeningOrder = internalAction({
     if (!found) throw notFound("Order");
     const { order, account } = found;
     if (order.status === "paid") return { ok: true };
-    const stripe = stripeClient();
+    const stripe = await stripeClient(ctx);
     if (order.stripePaymentIntentId) {
       const intent = await stripe.paymentIntents.retrieve(order.stripePaymentIntentId);
       if (intent.status === "requires_capture") {
@@ -260,7 +261,7 @@ export const cancelOpeningAuthorization = internalAction({
   handler: async (ctx, { orderId }): Promise<void> => {
     const found = await ctx.runQuery(internal.payments.getOrderForPayment, { orderId });
     if (!found?.order.stripePaymentIntentId) return;
-    const stripe = stripeClient();
+    const stripe = await stripeClient(ctx);
     const intent = await stripe.paymentIntents.retrieve(found.order.stripePaymentIntentId);
     if (intent.status === "requires_capture" || intent.status === "requires_payment_method" || intent.status === "requires_confirmation") {
       await stripe.paymentIntents.cancel(intent.id);
@@ -282,7 +283,7 @@ export const refundOrder = action({
     let stripeRefundId: string | undefined;
     if (order.provider === "stripe") {
       if (!order.stripePaymentIntentId) throw invalid("This order has no Stripe payment to refund.");
-      const stripe = stripeClient();
+      const stripe = await stripeClient(ctx);
       const refund = await stripe.refunds.create(
         {
           payment_intent: order.stripePaymentIntentId,
@@ -313,7 +314,7 @@ export const createSetupIntent = action({
     if (!userId) throw unauthenticated();
     const account = await ctx.runQuery(internal.users.getOwnedAccountForAction, { userId });
     if (!account) throw forbidden();
-    const stripe = stripeClient();
+    const stripe = await stripeClient(ctx);
     const customer = await ensureCustomer(ctx, stripe, account);
     const intent = await stripe.setupIntents.create({
       customer,
@@ -329,9 +330,9 @@ export const createSetupIntent = action({
 export const handleWebhook = internalAction({
   args: { payload: v.string(), signature: v.string() },
   handler: async (ctx, { payload, signature }): Promise<{ ok: boolean; status: number }> => {
-    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    const { webhookSecret: secret } = await ctx.runQuery(internal.payments.stripeSecrets, {});
     if (!secret) return { ok: false, status: 503 };
-    const stripe = stripeClient();
+    const stripe = await stripeClient(ctx);
     let event: Stripe.Event;
     try {
       event = stripe.webhooks.constructEvent(payload, signature, secret);

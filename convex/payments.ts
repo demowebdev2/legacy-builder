@@ -7,10 +7,12 @@ import { internalMutation, internalQuery, mutation, type MutationCtx, query } fr
 import { templates } from "./integrations/templates";
 import { creditLeads, debitLeads, getBalanceDoc } from "./ledger";
 import { writeAudit } from "./lib/audit";
-import { type Actor, actorFromViewer, getViewer, isStaffRole, requireAccountViewer, SYSTEM_ACTOR } from "./lib/auth";
+import { type Actor, actorFromViewer, displayName, getViewer, isStaffRole, requireAccountViewer, requireStaff, SYSTEM_ACTOR } from "./lib/auth";
 import { counters } from "./lib/counterNames";
 import { nextCounter } from "./lib/counters";
 import { mockPaymentsAllowed, paymentsMode, readEnv } from "./lib/env";
+import { seal, unseal } from "./lib/secretBox";
+import { loadPaymentsMode, loadStripeCredentials } from "./lib/settings";
 import { appError, forbidden, invalid, notFound } from "./lib/errors";
 import { notifyAccount } from "./lib/notify";
 import { roleHasPermission } from "../src/domain/permissions";
@@ -294,11 +296,18 @@ export async function recordRefund(
 
 export const config = query({
   args: {},
-  handler: async () => ({
-    mode: paymentsMode(),
-    bypassAllowed: mockPaymentsAllowed(),
-    publishableKeyConfigured: !!readEnv("STRIPE_PUBLISHABLE_KEY") || paymentsMode() === "mock",
-  }),
+  handler: async (ctx) => {
+    const saved = await loadStripeCredentials(ctx);
+    const mode = saved ? "stripe" : paymentsMode();
+    // Publishable keys are designed to be public; the secret key never leaves the server.
+    const publishableKey = saved?.publishableKey ?? readEnv("STRIPE_PUBLISHABLE_KEY") ?? null;
+    return {
+      mode,
+      bypassAllowed: mockPaymentsAllowed(),
+      publishableKey: mode === "stripe" ? publishableKey : null,
+      publishableKeyConfigured: !!publishableKey || mode === "mock",
+    };
+  },
 });
 
 export const getOrderForPayment = internalQuery({
@@ -409,8 +418,8 @@ export const applyRefund = internalMutation({
 
 // ─────────────────────────── bypass (mock) payments ───────────────────────────
 
-function assertMockPayments() {
-  if (paymentsMode() !== "mock") throw forbidden("Test payments are disabled — Stripe is configured.");
+async function assertMockPayments(ctx: MutationCtx) {
+  if ((await loadPaymentsMode(ctx)) !== "mock") throw forbidden("Test payments are disabled — Stripe is configured.");
   if (!mockPaymentsAllowed()) {
     throw appError("CONFIGURATION", "Payments are not configured on this deployment. Add Stripe keys to take payments.");
   }
@@ -420,7 +429,7 @@ function assertMockPayments() {
 export const completeMockPayment = mutation({
   args: { orderId: v.id("orders"), outcome: v.union(v.literal("succeed"), v.literal("decline")) },
   handler: async (ctx, { orderId, outcome }) => {
-    assertMockPayments();
+    await assertMockPayments(ctx);
     const viewer = await requireAccountViewer(ctx, "purchase", { allowPending: true });
     const order = await ctx.db.get(orderId);
     if (!order || order.accountId !== viewer.account._id) throw notFound("Order");
@@ -484,7 +493,7 @@ export const myPaymentMethod = query({
 export const setMockPaymentMethod = mutation({
   args: {},
   handler: async (ctx) => {
-    assertMockPayments();
+    await assertMockPayments(ctx);
     const viewer = await requireAccountViewer(ctx, "purchase", { allowPending: true });
     await ctx.db.patch(viewer.account._id, {
       defaultPaymentMethodId: "mock_pm_4242",
@@ -499,7 +508,7 @@ export const setMockPaymentMethod = mutation({
 export const retryMockOrder = mutation({
   args: { orderId: v.id("orders") },
   handler: async (ctx, { orderId }) => {
-    assertMockPayments();
+    await assertMockPayments(ctx);
     const viewer = await getViewer(ctx);
     const order = await ctx.db.get(orderId);
     if (!viewer || !order) throw notFound("Order");
@@ -512,3 +521,127 @@ export const retryMockOrder = mutation({
 });
 
 export type OrderId = Id<"orders">;
+
+// ─────────────────────────── Stripe credentials (Admin → Settings → Integrations) ───────────────────────────
+
+/**
+ * Admin-managed Stripe keys. Entering them here switches the platform to live payments without a
+ * redeploy. Saved keys override the deployment environment; clearing them falls back to it.
+ */
+
+const KEY_SHAPES = {
+  secretKey: /^(sk|rk)_(test|live)_[A-Za-z0-9]{10,}$/,
+  publishableKey: /^pk_(test|live)_[A-Za-z0-9]{10,}$/,
+  webhookSecret: /^whsec_[A-Za-z0-9]{10,}$/,
+} as const;
+
+/** What Admin sees: whether keys are saved and which mode they are, never the keys themselves. */
+export const stripeCredentialStatus = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireStaff(ctx, "settings.read");
+    const row = await ctx.db.query("stripeCredentials").first();
+    if (!row) return null;
+    return {
+      enabled: row.enabled,
+      livemode: row.livemode,
+      publishableKey: row.publishableKey,
+      secretHint: row.secretHint,
+      webhookConfigured: !!row.webhookCiphertext,
+      updatedAt: row.updatedAt,
+      updatedByName: row.updatedByName,
+    };
+  },
+});
+
+export const saveStripeCredentials = mutation({
+  args: {
+    secretKey: v.string(),
+    publishableKey: v.string(),
+    webhookSecret: v.optional(v.string()),
+    enabled: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const staff = await requireStaff(ctx, "settings.manage");
+    const secretKey = args.secretKey.trim();
+    const publishableKey = args.publishableKey.trim();
+    const webhookSecret = args.webhookSecret?.trim() || undefined;
+
+    if (!KEY_SHAPES.secretKey.test(secretKey)) throw invalid("That does not look like a Stripe secret key (sk_live_… or sk_test_…).");
+    if (!KEY_SHAPES.publishableKey.test(publishableKey)) throw invalid("That does not look like a Stripe publishable key (pk_live_… or pk_test_…).");
+    if (webhookSecret && !KEY_SHAPES.webhookSecret.test(webhookSecret)) throw invalid("That does not look like a webhook signing secret (whsec_…).");
+
+    // A live secret key paired with a test publishable key (or the reverse) fails confusingly at
+    // payment time, so refuse the mismatch here instead.
+    const livemode = secretKey.includes("_live_");
+    if (livemode !== publishableKey.includes("_live_")) {
+      throw invalid("The secret key and publishable key are from different Stripe modes. Use both live keys or both test keys.");
+    }
+    if (args.enabled && !webhookSecret) {
+      throw invalid("A webhook signing secret is required before going live, or payments will never confirm.");
+    }
+
+    const sealed = await seal(secretKey);
+    const sealedWebhook = webhookSecret ? await seal(webhookSecret) : undefined;
+    const row = {
+      enabled: args.enabled,
+      livemode,
+      publishableKey,
+      secretCiphertext: sealed.ciphertext,
+      secretIv: sealed.iv,
+      secretHint: `${secretKey.slice(0, 7)}…${secretKey.slice(-4)}`,
+      webhookCiphertext: sealedWebhook?.ciphertext,
+      webhookIv: sealedWebhook?.iv,
+      updatedAt: Date.now(),
+      updatedBy: staff.userId,
+      updatedByName: displayName(staff.user),
+    };
+    const existing = await ctx.db.query("stripeCredentials").first();
+    const id = existing ? (await ctx.db.replace(existing._id, row), existing._id) : await ctx.db.insert("stripeCredentials", row);
+
+    await writeAudit(ctx, actorFromViewer(staff), {
+      action: "settings.stripeCredentials",
+      entityType: "stripeCredentials",
+      entityId: id,
+      summary: `Stripe keys saved (${livemode ? "live" : "test"} mode, ${args.enabled ? "enabled" : "saved but not enabled"})`,
+      // Deliberately no key material in the audit trail.
+      metadata: { livemode, enabled: args.enabled, webhookConfigured: !!webhookSecret, secretHint: row.secretHint },
+    });
+    return { mode: args.enabled ? "stripe" : "mock", livemode };
+  },
+});
+
+/** Turns admin-saved keys off without deleting them, reverting to the deployment environment. */
+export const setStripeEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, { enabled }) => {
+    const staff = await requireStaff(ctx, "settings.manage");
+    const row = await ctx.db.query("stripeCredentials").first();
+    if (!row) throw invalid("No Stripe keys are saved yet.");
+    if (enabled && !row.webhookCiphertext) throw invalid("Add a webhook signing secret before enabling live payments.");
+    await ctx.db.patch(row._id, { enabled, updatedAt: Date.now(), updatedBy: staff.userId, updatedByName: displayName(staff.user) });
+    await writeAudit(ctx, actorFromViewer(staff), {
+      action: "settings.stripeCredentials",
+      entityType: "stripeCredentials",
+      entityId: row._id,
+      summary: enabled ? "Stripe payments enabled" : "Stripe payments disabled — reverted to the deployment environment",
+      metadata: { enabled },
+    });
+  },
+});
+
+/** Server-only: the decrypted keys, for the Stripe actions. Falls back to the deployment environment. */
+export const stripeSecrets = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<{ secretKey: string | null; webhookSecret: string | null }> => {
+    const row = await loadStripeCredentials(ctx);
+    if (!row) {
+      return { secretKey: readEnv("STRIPE_SECRET_KEY") ?? null, webhookSecret: readEnv("STRIPE_WEBHOOK_SECRET") ?? null };
+    }
+    return {
+      secretKey: await unseal({ ciphertext: row.secretCiphertext, iv: row.secretIv }),
+      webhookSecret:
+        row.webhookCiphertext && row.webhookIv ? await unseal({ ciphertext: row.webhookCiphertext, iv: row.webhookIv }) : null,
+    };
+  },
+});

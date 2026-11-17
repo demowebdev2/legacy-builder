@@ -47,7 +47,7 @@ function Settings() {
       />
       {tab === "general" && <SettingsGeneral canManage={canManage} />}
       {tab === "compliance" && <SettingsCompliance canManage={canManage} />}
-      {tab === "integrations" && <SettingsIntegrations />}
+      {tab === "integrations" && <SettingsIntegrations canManage={canManage} />}
       {tab === "messages" && <SettingsMessages filter={filter} onFilter={setFilter} />}
     </>
   );

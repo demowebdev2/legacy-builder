@@ -212,10 +212,168 @@ function IntegrationCard({ title, provider, detail, icon, state, envs }: { title
   );
 }
 
-export function SettingsIntegrations() {
+
+/**
+ * Stripe keys entered here are encrypted and stored in the database, so live payments can be turned
+ * on without a redeploy. Saved keys take precedence over the deployment environment variables.
+ */
+function StripeKeysCard({ canManage, webhookUrl }: { canManage: boolean; webhookUrl: string }) {
+  const saved = useQuery(api.payments.stripeCredentialStatus);
+  const save = useMutation(api.payments.saveStripeCredentials);
+  const setStripeEnabled = useMutation(api.payments.setStripeEnabled);
+  const [open, setOpen] = useState(false);
+  const [secretKey, setSecretKey] = useState("");
+  const [publishableKey, setPublishableKey] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [turnOn, setTurnOn] = useState(true);
+
+  const close = () => {
+    setOpen(false);
+    setSecretKey("");
+    setPublishableKey("");
+    setWebhookSecret("");
+  };
+
+  const [submit, saving] = useAction(
+    async () => {
+      const result = await save({ secretKey, publishableKey, webhookSecret: webhookSecret || undefined, enabled: turnOn });
+      close();
+      return result;
+    },
+    {
+      success: "Stripe keys saved",
+      successBody: "Recorded in the audit log. The keys are encrypted and are not shown again.",
+    },
+  );
+
+  const [toggle, toggling] = useAction(
+    async (next: boolean) => {
+      await setStripeEnabled({ enabled: next });
+      return true;
+    },
+    { success: "Stripe setting updated" },
+  );
+
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="Stripe keys"
+          actions={
+            canManage ? (
+              <Button variant="navy" size="s" onClick={() => setOpen(true)}>
+                {saved ? "Replace keys" : "Add keys"}
+              </Button>
+            ) : undefined
+          }
+        />
+        <CardBody>
+          {saved === undefined ? (
+            <LoadingBlock rows={3} label="Loading Stripe credentials" />
+          ) : saved === null ? (
+            <Alert kind="i">
+              No keys saved, so payments run in test (bypass) mode. Paste your Stripe keys here when you have them — nothing needs redeploying.
+            </Alert>
+          ) : (
+            <div className="stack" style={{ gap: ".8rem" }}>
+              <DefinitionList
+                items={[
+                  [
+                    "Status",
+                    saved.enabled ? (
+                      <Badge key="s" tone={saved.livemode ? "g" : "a"} dot>
+                        {saved.livemode ? "Live payments" : "Stripe test mode"}
+                      </Badge>
+                    ) : (
+                      <Badge key="s" tone="n" dot>
+                        Saved, not enabled
+                      </Badge>
+                    ),
+                  ],
+                  ["Secret key", <span key="k" className="mono">{saved.secretHint}</span>],
+                  ["Publishable key", <span key="p" className="mono">{saved.publishableKey}</span>],
+                  ["Webhook secret", saved.webhookConfigured ? "Configured" : "Missing — payments will not confirm"],
+                  ["Last changed", `${formatDate(saved.updatedAt)} by ${saved.updatedByName}`],
+                ]}
+              />
+              {saved.livemode && saved.enabled && (
+                <Alert kind="w">
+                  <b>Live mode.</b> Real cards are charged and real money moves.
+                </Alert>
+              )}
+              {canManage && (
+                <div className="b-row">
+                  <Button variant={saved.enabled ? "ghost" : "gold"} size="s" loading={toggling} onClick={() => void toggle(!saved.enabled)}>
+                    {saved.enabled ? "Disable Stripe (back to test mode)" : "Enable Stripe"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+          <p className="xs" style={{ marginTop: ".8rem" }}>
+            Webhook endpoint to register in Stripe: <span className="mono">{webhookUrl}</span>
+          </p>
+        </CardBody>
+      </Card>
+
+      <Modal open={open} title="Stripe keys" onClose={close}>
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <Alert kind="w">
+              Copy these from Stripe → Developers → API keys. Use the <b>live</b> keys to take real payments, or the test keys to rehearse first. Keys are
+              encrypted before being stored and are never displayed again.
+            </Alert>
+            <Field label="Secret key" required help="Starts with sk_live_ or sk_test_.">
+              <input type="password" autoComplete="off" spellCheck={false} value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="sk_live_..." />
+            </Field>
+            <Field label="Publishable key" required help="Starts with pk_live_ or pk_test_. Used by the card form in the browser.">
+              <input autoComplete="off" spellCheck={false} value={publishableKey} onChange={(e) => setPublishableKey(e.target.value)} placeholder="pk_live_..." />
+            </Field>
+            <Field
+              label="Webhook signing secret"
+              required={turnOn}
+              help={
+                <>
+                  In Stripe → Developers → Webhooks, add an endpoint pointing at <span className="mono">{webhookUrl}</span>, then copy its signing secret.
+                </>
+              }
+            >
+              <input type="password" autoComplete="off" spellCheck={false} value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} placeholder="whsec_..." />
+            </Field>
+            <Field label="Turn on now?" help="Leave this off to save the keys and switch over later.">
+              <Select
+                value={turnOn ? "yes" : "no"}
+                onChange={(e) => setTurnOn(e.target.value === "yes")}
+                options={[
+                  { value: "yes", label: "Yes — take payments through Stripe" },
+                  { value: "no", label: "No — save the keys only" },
+                ]}
+              />
+            </Field>
+            <div className="row-b">
+              <Button variant="ghost" size="s" type="button" onClick={close}>
+                Cancel
+              </Button>
+              <Button variant="navy" size="s" type="submit" loading={saving} disabled={!secretKey || !publishableKey}>
+                Save keys
+              </Button>
+            </div>
+          </form>
+      </Modal>
+    </>
+  );
+}
+
+export function SettingsIntegrations({ canManage }: { canManage: boolean }) {
   const status = useQuery(api.reports.integrations);
   if (status === undefined) return <LoadingBlock rows={6} label="Loading integration status" />;
 
+  const convexSite = (process.env.NEXT_PUBLIC_CONVEX_URL ?? "").replace(".convex.cloud", ".convex.site");
+  const webhookUrl = `${convexSite || "https://<your-deployment>.convex.site"}/stripe/webhook`;
   const payments: Tone = status.payments.mode === "stripe" ? "connected" : "bypass";
   const email: Tone = status.email.mode === "resend" ? "connected" : "bypass";
   const sms: Tone = status.sms.mode === "twilio" ? "connected" : "bypass";
@@ -223,8 +381,8 @@ export function SettingsIntegrations() {
   return (
     <div className="stack">
       <Alert kind="i">
-        Credentials live in the Convex deployment environment (<span className="mono">npx convex env set</span>) and the hosting provider — never in the database or
-        this screen. Each integration runs in a clearly labelled <b>bypass</b> mode until its keys are added.
+        Stripe keys can be entered below and are stored encrypted. Every other integration reads its credentials from the Convex deployment environment
+        (<span className="mono">npx convex env set</span>). Each one runs in a clearly labelled <b>bypass</b> mode until its keys are added.
       </Alert>
       <IntegrationCard
         title="Payment gateway"
@@ -236,8 +394,9 @@ export function SettingsIntegrations() {
             ? `Authorise-then-capture enabled · webhook ${status.payments.webhookConfigured ? "signature verified" : "secret missing — payments will not confirm"}`
             : `Test payments (bypass) — no card is charged${status.production ? (status.payments.bypassAllowed ? " · bypass explicitly allowed in production" : " · refused in production") : ""}`
         }
-        envs={payments === "connected" && status.payments.webhookConfigured ? [] : ["PAYMENTS_PROVIDER=stripe", "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET", "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"]}
+        envs={payments === "connected" || status.payments.source === "admin" ? [] : ["Add the keys below, or set PAYMENTS_PROVIDER=stripe, STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET"]}
       />
+      <StripeKeysCard canManage={canManage} webhookUrl={webhookUrl} />
       <IntegrationCard
         title="Transactional email"
         provider="Resend"
