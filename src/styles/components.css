@@ -606,15 +606,14 @@ table.t a.nm:hover,table.t a.rowlink:hover{text-decoration:underline;text-underl
 .jump-tab[aria-current="page"]{background:var(--navy);color:#fff}
 
 /* (new) coverage options page — icon rail + body per product, alternating */
-.pw-cov{max-width:1180px}
-.covblk{display:grid;grid-template-columns:264px minmax(0,1fr);gap:clamp(1.8rem,4vw,4rem);max-width:1180px;margin-inline:auto;padding:2.6rem 0;border-bottom:1px solid var(--line);scroll-margin-top:9rem}
+.covblk{display:grid;grid-template-columns:264px minmax(0,1fr);gap:clamp(1.8rem,4vw,4rem);padding:2.6rem 0;border-bottom:1px solid var(--line);scroll-margin-top:9rem}
 .covblk:last-child{border-bottom:0}
 .covrail{position:sticky;top:9.5rem;align-self:start}
 .covrail .ic-g{width:46px;height:46px;border-radius:var(--r-s);background:var(--gold-wash);display:flex;align-items:center;justify-content:center;margin-bottom:.9rem}
 .covrail .ic-g svg{width:22px;height:22px;stroke:var(--gold);fill:none;stroke-width:1.9}
 .covrail h2{font-size:1.3rem;margin-bottom:.6rem}
 .covfor{margin:.9rem 0;padding:.7rem 0;border-top:1px solid var(--line);font-size:.82rem;color:var(--gray-2)}
-.covbody{max-width:72ch}
+.covbody{max-width:84ch}
 .covbody .lede{font-size:1.06rem;color:var(--ink);margin-bottom:1.6rem}
 .covbody h3{font-size:.8rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--gold);margin:1.7rem 0 .7rem}
 .covbody h3:first-of-type{margin-top:0}
