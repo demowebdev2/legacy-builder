@@ -15,8 +15,8 @@ export function PublicFooter() {
             </div>
             <p className="xs" style={{ color: "#A9BED4" }}>Connecting families with licensed independent insurance agents who can explain their options.</p>
             <p className="xs" style={{ marginTop: ".5rem" }}>
-              <a href="mailto:support@thelegacybuildersllc.com" style={{ color: "#8FA6BD" }}>
-                support@thelegacybuildersllc.com
+              <a href="mailto:support@legacy-buildersllc.com" style={{ color: "#8FA6BD" }}>
+                support@legacy-buildersllc.com
               </a>
             </p>
           </div>
