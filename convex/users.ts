@@ -387,3 +387,30 @@ export const bootstrapAdmin = internalMutation({
     return user._id;
   },
 });
+
+/**
+ * Sets a staff role from the CLI, for the accounts created by `bootstrap:createStaff`. Unlike
+ * `bootstrapAdmin` this does not refuse once an admin exists — it is how further staff are added
+ * when email invitations are not yet usable. Internal, so it is not reachable from the internet.
+ */
+export const setStaffRoleFromCli = internalMutation({
+  args: { email: v.string(), role: staffRoleV, firstName: v.optional(v.string()), lastName: v.optional(v.string()) },
+  handler: async (ctx, { email, role, firstName, lastName }) => {
+    const normalized = normalizeEmail(email);
+    const user = normalized
+      ? await ctx.db
+          .query("users")
+          .withIndex("email", (q) => q.eq("email", normalized))
+          .unique()
+      : null;
+    if (!user) throw notFound("User with that email");
+    await ctx.db.patch(user._id, { role, firstName, lastName, name: [firstName, lastName].filter(Boolean).join(" ") || user.name });
+    await writeAudit(ctx, { kind: "system", name: "CLI bootstrap" }, {
+      action: "staff.create_cli",
+      entityType: "user",
+      entityId: user._id,
+      summary: `Created ${normalized} as ${role} via CLI`,
+    });
+    return user._id;
+  },
+});
