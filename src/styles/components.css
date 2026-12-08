@@ -354,6 +354,9 @@ table.t a.nm:hover,table.t a.rowlink:hover{text-decoration:underline;text-underl
 .pft h4{color:#fff;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;margin-bottom:.7rem}
 .pft a{display:block;font-size:.85rem;padding:.2rem 0;color:#B9CBDD}
 .pft a:hover{color:#fff}
+.pft-soc{display:flex;gap:.5rem;margin-top:.9rem}
+.pft-soc a{display:grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid rgba(255,255,255,.16);border-radius:var(--r-s);color:#B9CBDD;transition:border-color .15s,color .15s,background .15s}
+.pft-soc a:hover{color:#fff;border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.07)}
 .pft .legal{border-top:1px solid rgba(255,255,255,.08);margin-top:2rem;padding-top:1.1rem;font-size:.78rem;color:#7E97AF}
 .prose{font-size:.95rem;line-height:1.75;color:var(--ink);white-space:pre-wrap}
 

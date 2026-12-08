@@ -1,5 +1,11 @@
 import Link from "next/link";
+import { Icon, type IconName } from "@/components/ui/Icon";
 import { LogoMark } from "@/components/ui/Logo";
+
+const SOCIAL: Array<{ name: string; href: string; icon: IconName }> = [
+  { name: "Facebook", href: "https://www.facebook.com/legacybuildersllcom/", icon: "facebook" },
+  { name: "Instagram", href: "https://www.instagram.com/legacybuildersllc2026", icon: "instagram" },
+];
 
 /** (new) Footer in the prototype's navy vocabulary: legal links and consent withdrawal must be reachable. */
 export function PublicFooter() {
@@ -19,6 +25,13 @@ export function PublicFooter() {
                 support@legacy-buildersllc.com
               </a>
             </p>
+            <div className="pft-soc">
+              {SOCIAL.map((s) => (
+                <a key={s.name} href={s.href} target="_blank" rel="noreferrer noopener" aria-label={`Legacy Builders on ${s.name}`}>
+                  <Icon name={s.icon} size={18} />
+                </a>
+              ))}
+            </div>
           </div>
           <div>
             <h4>If you need coverage</h4>

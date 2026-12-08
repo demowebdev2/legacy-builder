@@ -168,6 +168,19 @@ const PATHS = {
       <circle cx="12" cy="10" r="2.6" />
     </>
   ),
+  facebook: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <path d="M15 8h-1.5a2 2 0 0 0-2 2v8M9.8 13h4.4" strokeLinecap="round" />
+    </>
+  ),
+  instagram: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.1" cy="6.9" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
