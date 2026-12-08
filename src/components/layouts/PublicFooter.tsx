@@ -57,7 +57,7 @@ export function PublicFooter() {
             <Link href="/legal/do-not-sell">Do not sell or share</Link>
           </div>
         </div>
-        <p className="xs" style={{ marginTop: "1.3rem", lineHeight: 1.65, color: "#7E97AF", maxWidth: "92ch" }}>
+        <p className="xs" style={{ marginTop: "1.3rem", lineHeight: 1.65, color: "#7E97AF" }}>
           Legacy Builders, LLC is a lead generation and matching service. It is not an insurance company, insurance agency, or insurance producer, and it
           does not sell, solicit, or negotiate insurance. All policies are sold by licensed independent agents. Submitting a request does not create an
           obligation to purchase and does not guarantee coverage or eligibility. Products and availability vary by state. We are not connected with or
